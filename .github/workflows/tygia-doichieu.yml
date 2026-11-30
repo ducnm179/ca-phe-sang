@@ -3,7 +3,8 @@
 #
 # Chỉ chạy Thứ 2–Thứ 6 (cuối tuần SBV không công bố tỷ giá trung tâm),
 # và bỏ qua các ngày nghỉ lễ liệt kê trong tygia/ngay-nghi.txt.
-# Lịch: lịch của GitHub hay trễ 5–30 phút, nên workflow được gọi sớm (7:07, dự phòng 7:37 và 8:12),
+# Kích hoạt chính: Claude scheduled task ghi tygia/kich-hoat.txt khoảng 7:5x (lịch GitHub không đảm bảo,
+# có ngày bỏ lỡ hoàn toàn). Lịch GitHub bên dưới chỉ là dự phòng (7:07, 7:37, 8:12).
 # rồi CHỜ đến đúng 08:30 giờ VN mới đọc hai trang — đọc MỘT lần duy nhất, không thử lại.
 # Mỗi ngày chỉ đối chiếu một lần: lần gọi dự phòng thấy đã có kết quả hôm nay thì bỏ qua.
 #
@@ -20,6 +21,10 @@ on:
     - cron: '7 0 * * 1-5'        # 07:07 giờ VN — lần gọi chính, chờ đến 08:30
     - cron: '37 0 * * 1-5'       # 07:37 giờ VN — dự phòng 1
     - cron: '12 1 * * 1-5'       # 08:12 giờ VN — dự phòng 2 (lần nào chạy trước thì làm, các lần sau tự bỏ qua)
+  push:
+    branches: [main]
+    paths:
+      - 'tygia/kich-hoat.txt'   # Claude scheduled task (Thứ 2–6, ~7:5x) ghi file này để kích hoạt — nguồn chính
   workflow_dispatch:
     inputs:
       dry_run:
@@ -40,6 +45,7 @@ jobs:
     timeout-minutes: 120
     env:
       TZ: Asia/Ho_Chi_Minh
+      AUTO: ${{ github.event_name == 'schedule' || github.event_name == 'push' }}
       DRY_RUN: ${{ inputs.dry_run == true }}
     steps:
       - uses: actions/checkout@v4
@@ -50,9 +56,9 @@ jobs:
           git pull -q origin main || true
           today=$(date +%Y-%m-%d)
           f="tygia/archive/$today.txt"
-          if [ "${{ github.event_name }}" = "schedule" ] && grep -qE "^$today([[:space:]]|#|$)" tygia/ngay-nghi.txt 2>/dev/null; then
+          if [ "$AUTO" = "true" ] && grep -qE "^$today([[:space:]]|#|$)" tygia/ngay-nghi.txt 2>/dev/null; then
             echo "Hôm nay $today là ngày nghỉ lễ (tygia/ngay-nghi.txt) — không chạy."; echo "skip=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "schedule" ] && [ -f "$f" ]; then
+          elif [ "$AUTO" = "true" ] && [ -f "$f" ]; then
             echo "Đã có $f — bỏ qua lần gọi này."; echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -70,7 +76,7 @@ jobs:
           python -m playwright install --with-deps chromium > /dev/null
 
       - name: Chờ đến đúng 08:30 giờ Việt Nam
-        if: steps.guard.outputs.skip != 'true' && github.event_name == 'schedule'
+        if: steps.guard.outputs.skip != 'true' && env.AUTO == 'true'
         run: |
           target=$(date -d "today 08:30:00" +%s); now=$(date +%s)
           if [ "$now" -lt "$target" ]; then
