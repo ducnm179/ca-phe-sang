@@ -1,18 +1,18 @@
 {
-  "thoi_diem": "2026-12-24T08:30:04.275683+07:00",
+  "thoi_diem": "2026-12-25T08:30:03.712988+07:00",
   "ket_luan": "✅",
   "sbv": {
-    "central": 25713,
-    "ngay_ap_dung": "24/12/2026",
-    "so_van_ban": "536/TB-NHNN",
+    "central": 25701,
+    "ngay_ap_dung": "25/12/2026",
+    "so_van_ban": "538/TB-NHNN",
     "cach_doc": "http"
   },
   "tcb": {
-    "central": 25713,
-    "ceiling": 26998,
-    "floor": 24428,
-    "ngay_cap_nhat": "2026-12-24",
-    "gio_cap_nhat": "08:02:10",
+    "central": 25701,
+    "ceiling": 26986,
+    "floor": 24416,
+    "ngay_cap_nhat": "2026-12-25",
+    "gio_cap_nhat": "08:03:25",
     "cach_doc": "json"
   },
   "chan_doan": {
