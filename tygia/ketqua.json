@@ -1,22 +1,21 @@
 {
-  "thoi_diem": "2026-12-25T08:30:03.712988+07:00",
-  "ket_luan": "✅",
-  "sbv": {
-    "central": 25701,
-    "ngay_ap_dung": "25/12/2026",
-    "so_van_ban": "538/TB-NHNN",
-    "cach_doc": "http"
-  },
+  "thoi_diem": "2026-12-28T08:30:03.740364+07:00",
+  "ket_luan": "⚠️",
+  "sbv": null,
   "tcb": {
-    "central": 25701,
-    "ceiling": 26986,
-    "floor": 24416,
-    "ngay_cap_nhat": "2026-12-25",
-    "gio_cap_nhat": "08:03:25",
+    "central": 25696,
+    "ceiling": 26980,
+    "floor": 24412,
+    "ngay_cap_nhat": "2026-12-28",
+    "gio_cap_nhat": "08:16:10",
     "cach_doc": "json"
   },
   "chan_doan": {
     "sbv_http": 200,
+    "sbv_errors": [
+      "http 200: không thấy dòng '1 Đô la Mỹ = ...' (len=6027)",
+      "browser: Error: Page.goto: net::ERR_CONNECTION_RESET at https://sbv.gov.vn/vi/t%E1%BB%B7-gi%C3%A1\nCall log:\n  - navigating to \"https://sbv.gov.vn/vi/t%E1%BB%B7-gi%C3%A1\", waiting until \"domcontentloaded\"\n"
+    ],
     "tcb_http": 200
   }
 }
