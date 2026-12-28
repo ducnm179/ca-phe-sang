@@ -5,8 +5,12 @@
 # và bỏ qua các ngày nghỉ lễ liệt kê trong tygia/ngay-nghi.txt.
 # Kích hoạt chính: Claude scheduled task ghi tygia/kich-hoat.txt khoảng 7:5x (lịch GitHub không đảm bảo,
 # có ngày bỏ lỡ hoàn toàn). Lịch GitHub bên dưới chỉ là dự phòng (7:07, 7:37, 8:12).
-# rồi CHỜ đến đúng 08:30 giờ VN mới đọc hai trang — đọc MỘT lần duy nhất, không thử lại.
-# Mỗi ngày chỉ đối chiếu một lần: lần gọi dự phòng thấy đã có kết quả hôm nay thì bỏ qua.
+# rồi CHỜ đến đúng 08:30 giờ VN mới đọc hai trang.
+# Nếu không đọc được SBV/TCB: gửi cảnh báo ⚠️ một lần, rồi TỰ THỬ LẠI MỖI 5 PHÚT ngay trong job
+# đến hạn chót HAN_CHOT (12:00). Đọc được thì gửi kết quả; hết hạn vẫn lỗi thì gửi thông báo dừng.
+# Trang SBV lỗi được lưu vào tygia/sbv-loi.html để xem nguyên nhân.
+# Mỗi ngày chỉ đối chiếu một lần: kết quả cuối (khớp/lệch, hoặc lỗi sau khi hết hạn thử lại) được lưu
+# vào tygia/archive/; lần gọi dự phòng thấy đã có file này thì bỏ qua.
 #
 # Kết quả: KHỚP / LỆCH / Không đối chiếu được → tygia/bao-cao.txt → Viber kênh RIÊNG.
 # Secret bắt buộc: VIBER_TOKEN_TYGIA — token của kênh Viber riêng cho đối chiếu tỷ giá,
@@ -42,9 +46,10 @@ concurrency:
 jobs:
   doichieu:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 330          # chờ từ ~07:07 đến 08:30 + thử lại đến 12:00
     env:
       TZ: Asia/Ho_Chi_Minh
+      HAN_CHOT: '12:00'           # giờ VN: sau giờ này thôi thử lại
       AUTO: ${{ github.event_name == 'schedule' || github.event_name == 'push' }}
       DRY_RUN: ${{ inputs.dry_run == true }}
     steps:
@@ -85,11 +90,37 @@ jobs:
             echo "Đã quá 08:30 (GitHub gọi trễ) — đối chiếu ngay."
           fi
 
-      - name: Đọc hai trang và đối chiếu (một lần)
+      - name: Đọc hai trang và đối chiếu (lỗi thì thử lại mỗi 5 phút)
         if: steps.guard.outputs.skip != 'true'
         env:
           OUT_DIR: ${{ env.DRY_RUN == 'true' && 'tygia/test' || 'tygia' }}
-        run: python3 tygia/check.py
+          VIBER_TOKEN: ${{ secrets.VIBER_TOKEN_TYGIA }}
+          WEBHOOK_URL: ${{ secrets.VIBER_WEBHOOK_URL }}
+        run: |
+          deadline=$(date -d "today $HAN_CHOT" +%s)
+          n=0; warned=0
+          while :; do
+            n=$((n + 1))
+            echo "::group::Lần thử $n – $(date +%H:%M:%S)"
+            rc=0; python3 tygia/check.py || rc=$?
+            echo "::endgroup::"
+            if [ "$rc" -eq 0 ]; then
+              [ "$n" -gt 1 ] && echo "🔄 Đọc được ở lần thử thứ $n." >> "$OUT_DIR/bao-cao.txt"
+              echo "Đã đối chiếu xong ở lần thử $n."; break
+            fi
+            if [ $(( $(date +%s) + 300 )) -gt "$deadline" ]; then
+              [ "$n" -gt 1 ] && echo "⏹ Đã thử $n lần (mỗi 5 phút) đến $(date +%H:%M) vẫn không được — dừng thử lại." >> "$OUT_DIR/bao-cao.txt"
+              echo "Hết hạn thử lại sau $n lần."; break
+            fi
+            if [ "$warned" -eq 0 ] && [ "$DRY_RUN" != "true" ]; then
+              cp "$OUT_DIR/bao-cao.txt" /tmp/canh-bao.txt
+              echo "🔄 Sẽ tự thử lại mỗi 5 phút đến $HAN_CHOT." >> /tmp/canh-bao.txt
+              bash tygia/gui-viber.sh /tmp/canh-bao.txt || echo "::warning::Gửi cảnh báo Viber thất bại"
+              warned=1
+            fi
+            echo "Không đối chiếu được — thử lại sau 5 phút."
+            sleep 300
+          done
 
       - name: Lưu bản sao theo ngày
         if: steps.guard.outputs.skip != 'true' && env.DRY_RUN != 'true'
@@ -118,25 +149,4 @@ jobs:
         env:
           VIBER_TOKEN: ${{ secrets.VIBER_TOKEN_TYGIA }}
           WEBHOOK_URL: ${{ secrets.VIBER_WEBHOOK_URL }}
-        run: |
-          set -euo pipefail
-          [ -n "${VIBER_TOKEN}" ] || { echo "Chưa có secret VIBER_TOKEN_TYGIA — không gửi."; exit 1; }
-          # Viber chỉ cho kênh đăng bài qua API khi đã đăng ký webhook — đăng ký lại mỗi lần cho chắc
-          if [ -n "${WEBHOOK_URL}" ]; then
-            wh=$(curl -sS -X POST https://chatapi.viber.com/pa/set_webhook \
-              -H "X-Viber-Auth-Token: $VIBER_TOKEN" -H "Content-Type: application/json" \
-              -d "$(jq -n --arg url "$WEBHOOK_URL" '{url: $url}')")
-            echo "set_webhook: $(echo "$wh" | jq -c '{status, status_message}')"
-          fi
-          text=$(head -c 6500 tygia/bao-cao.txt)
-          info=$(curl -sS -X POST https://chatapi.viber.com/pa/get_account_info \
-            -H "X-Viber-Auth-Token: $VIBER_TOKEN" -H "Content-Type: application/json" -d '{}')
-          echo "Kênh nhận: $(echo "$info" | jq -r '.name // "?"')"
-          admin_id=$(echo "$info" | jq -r '[.members[]? | select(.role == "superadmin") | .id][0] // empty')
-          [ -n "$admin_id" ] || { echo "Không lấy được ID superadmin: $(echo "$info" | jq -c '{status, status_message}')"; exit 1; }
-          payload=$(jq -n --arg from "$admin_id" --arg text "$text" \
-            '{from: $from, sender: {name: "Đối chiếu tỷ giá"}, type: "text", text: $text}')
-          resp=$(curl -sS -X POST https://chatapi.viber.com/pa/post \
-            -H "X-Viber-Auth-Token: $VIBER_TOKEN" -H "Content-Type: application/json" -d "$payload")
-          echo "$resp" | jq -c '{status, status_message}'
-          [ "$(echo "$resp" | jq -r .status)" = "0" ] || { echo "Đăng bài thất bại"; exit 1; }
+        run: bash tygia/gui-viber.sh tygia/bao-cao.txt

@@ -8,6 +8,9 @@ Chạy trong GitHub Actions (xem .github/workflows/tygia-doichieu.yml).
 Biến môi trường:
   OUT_DIR       thư mục ghi kết quả (mặc định "tygia")
 Kết quả chỉ một trong ba: KHỚP / LỆCH / Không đối chiếu được.
+Mã thoát: 0 = đã đối chiếu (khớp hoặc lệch); 2 = không đối chiếu được
+(workflow dùng mã này để tự thử lại mỗi 5 phút). Khi SBV trả về trang không
+có tỷ giá, trang thô được lưu vào OUT_DIR/sbv-loi.html để xem nguyên nhân.
 """
 import json
 import os
@@ -88,6 +91,7 @@ def get_sbv(diag):
         if r:
             r["cach_doc"] = "http"
             return r
+        diag["_sbv_html"] = html
         errors.append(f"http {st}: không thấy dòng '1 Đô la Mỹ = ...' (len={len(html)})")
     except Exception as e:  # noqa: BLE001
         errors.append(f"http: {type(e).__name__}: {e}")
@@ -196,7 +200,7 @@ def build_report(ts, sbv, tcb, icon, verdict):
 def main():
     out_dir = os.environ.get("OUT_DIR", "tygia")
     diag = {}
-    sbv, tcb = get_sbv(diag), get_tcb(diag)  # đọc đúng MỘT lần, không thử lại
+    sbv, tcb = get_sbv(diag), get_tcb(diag)  # một lần đọc; thử lại do workflow lo
     icon, verdict = compare(sbv, tcb)
     ts = now_vn()
     report = build_report(ts, sbv, tcb, icon, verdict)
@@ -204,11 +208,16 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "bao-cao.txt"), "w", encoding="utf-8") as f:
         f.write(report)
+    raw = diag.pop("_sbv_html", None)
+    if raw is not None and sbv is None:
+        with open(os.path.join(out_dir, "sbv-loi.html"), "w", encoding="utf-8") as f:
+            f.write(f"<!-- Trang SBV trả về lúc {ts.isoformat()} (không có tỷ giá) -->\n{raw}")
     with open(os.path.join(out_dir, "ketqua.json"), "w", encoding="utf-8") as f:
         json.dump({"thoi_diem": ts.isoformat(), "ket_luan": icon,
                    "sbv": sbv, "tcb": tcb, "chan_doan": diag},
                   f, ensure_ascii=False, indent=2)
+    return 0 if icon in ("✅", "❌") else 2
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
